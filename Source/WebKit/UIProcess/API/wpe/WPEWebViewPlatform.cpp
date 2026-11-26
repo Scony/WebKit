@@ -35,6 +35,7 @@
 #include "NativeWebTouchEvent.h"
 #include "NativeWebWheelEvent.h"
 #include "ScreenManager.h"
+#include "ScreencastServerManager.h"
 #include "UIGamepadProvider.h"
 #include "ViewSnapshotStore.h"
 #include "WebPreferences.h"
@@ -134,6 +135,7 @@ ViewPlatform::ViewPlatform(WPEDisplay* display, const API::PageConfiguration& co
     createWebPage(configuration);
     m_pageProxy->setIntrinsicDeviceScaleFactor(wpe_view_get_scale(m_wpeView.get()));
     m_pageProxy->windowScreenDidChange(m_displayID);
+    ScreencastServerManager::singleton().registerView(m_wpeView.get());
     m_backingStore = AcceleratedBackingStore::create(*m_pageProxy, m_wpeView.get());
 
     auto& pageConfiguration = m_pageProxy->configuration();
@@ -147,6 +149,7 @@ ViewPlatform::ViewPlatform(WPEDisplay* display, const API::PageConfiguration& co
 
 ViewPlatform::~ViewPlatform()
 {
+    ScreencastServerManager::singleton().unregisterView(m_wpeView.get());
     WebCore::SystemSettings::singleton().removeObserver(this);
     g_signal_handlers_disconnect_by_data(m_wpeView.get(), this);
     dispatchPendingNextPresentationUpdateCallbacks();
