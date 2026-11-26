@@ -498,6 +498,8 @@ if (ENABLE_WPE_PLATFORM)
         "${WEBKIT_DIR}/WPEPlatform"
     )
 
+    include(${WEBKIT_DIR}/UIProcess/wpe/Screencast/Screencast.cmake)
+
     # Link the WPEPlatform OBJECT libraries by name for their link interface.
     # CMake < 3.29 omits their objects from a Swift link, so pass them
     # explicitly there. CMake >= 3.29 adds them itself and doing so again

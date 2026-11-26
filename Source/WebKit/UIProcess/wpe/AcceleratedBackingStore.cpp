@@ -29,6 +29,7 @@
 #if ENABLE(WPE_PLATFORM)
 #include "AcceleratedBackingStoreMessages.h"
 #include "AcceleratedSurfaceMessages.h"
+#include "ScreencastServerManager.h"
 #include "ViewSnapshotStore.h"
 #include "WebPageProxy.h"
 #include "WebProcessProxy.h"
@@ -288,6 +289,8 @@ void AcceleratedBackingStore::renderPendingBuffer()
 
     ASSERT(m_pendingDamageRects.size() <= std::numeric_limits<guint>::max());
     const auto* rects = !m_pendingDamageRects.isEmpty() ? reinterpret_cast<const WPERectangle*>(m_pendingDamageRects.span().data()) : nullptr;
+
+    ScreencastServerManager::singleton().willRenderBuffer(m_wpeView.get(), m_pendingBuffer.get(), m_pendingDamageRects.span());
 
     GUniqueOutPtr<GError> error;
     if (!wpe_view_render_buffer(m_wpeView.get(), m_pendingBuffer.get(), rects, m_pendingDamageRects.size(), &error.outPtr())) {
