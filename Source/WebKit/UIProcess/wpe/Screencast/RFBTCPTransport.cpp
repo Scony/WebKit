@@ -97,7 +97,7 @@ gboolean RFBTCPTransport::read()
             return G_SOURCE_REMOVE;
         }
 
-        if (RefPtr client = m_client.get())
+        if (RefPtr client = m_client)
             client->transportDidReceiveData(std::span<const uint8_t> { buffer }.first(bytesRead));
     }
     return G_SOURCE_REMOVE;
@@ -141,7 +141,7 @@ void RFBTCPTransport::write(bool notifyWhenDrained)
 
     // Only notify when output was previously blocked; a synchronous send()
     // that completes immediately doesn't re-enter the client.
-    if (RefPtr client = m_client.get())
+    if (RefPtr client = m_client)
         client->transportDidDrainOutput();
 }
 
@@ -183,7 +183,7 @@ void RFBTCPTransport::didClose()
         return;
 
     close();
-    if (RefPtr client = m_client.get())
+    if (RefPtr client = m_client)
         client->transportDidClose();
 }
 

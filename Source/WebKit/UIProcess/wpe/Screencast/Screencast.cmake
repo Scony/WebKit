@@ -17,3 +17,7 @@ list(APPEND WebKit_SOURCES
 list(APPEND WebKit_PRIVATE_INCLUDE_DIRECTORIES
     "${WEBKIT_DIR}/UIProcess/wpe/Screencast"
 )
+
+if (USE_OPENSSL)
+    list(APPEND WebKit_LIBRARIES OpenSSL::Crypto)
+endif ()

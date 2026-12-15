@@ -99,7 +99,7 @@ unsigned ScreencastInputInjector::pointerModifiers() const
 
 void ScreencastInputInjector::handlePointerEvent(uint8_t buttonMask, unsigned x, unsigned y)
 {
-    RefPtr controller = m_controller.get();
+    RefPtr controller = m_controller;
     if (!controller || !controller->view())
         return;
 
@@ -158,7 +158,7 @@ void ScreencastInputInjector::handlePointerEvent(uint8_t buttonMask, unsigned x,
 
 void ScreencastInputInjector::dispatchScroll(double deltaX, double deltaY)
 {
-    RefPtr controller = m_controller.get();
+    RefPtr controller = m_controller;
     if (!controller || !controller->view())
         return;
 
@@ -216,7 +216,7 @@ static guint keycodeForKeysym(WPEView* view, uint32_t keysym)
 
 void ScreencastInputInjector::handleKeyEvent(bool pressed, uint32_t keysym)
 {
-    RefPtr controller = m_controller.get();
+    RefPtr controller = m_controller;
     if (!controller || !controller->view() || !keysym)
         return;
 
@@ -271,7 +271,7 @@ void ScreencastInputInjector::releaseAll()
     m_pressedKeys.clear();
     m_keyboardModifiers = 0;
 
-    RefPtr controller = m_controller.get();
+    RefPtr controller = m_controller;
     if (controller && controller->view()) {
         auto* view = controller->view();
         for (const auto& mapping : buttonMappings) {

@@ -27,16 +27,22 @@
 #include "RFBSession.h"
 
 #include "ScreencastServerManager.h"
-#include <gcrypt.h>
 #include <glib.h>
-#include <pal/crypto/gcrypt/Handle.h>
-#include <pal/crypto/gcrypt/Initialization.h>
 #include <wtf/ASCIICType.h>
 #include <wtf/CryptographicUtilities.h>
 #include <wtf/CryptographicallyRandomNumber.h>
 #include <wtf/StdLibExtras.h>
 #include <wtf/TZoneMallocInlines.h>
 #include <wtf/text/ASCIILiteral.h>
+
+#if USE(GCRYPT)
+#include <gcrypt.h>
+#include <pal/crypto/gcrypt/Handle.h>
+#include <pal/crypto/gcrypt/Initialization.h>
+#elif USE(OPENSSL)
+#include <openssl/evp.h>
+#include <openssl/provider.h>
+#endif
 
 namespace WebKit {
 
@@ -111,14 +117,62 @@ static void appendRectangleHeader(Vector<uint8_t>& buffer, uint16_t x, uint16_t 
     appendU32(buffer, static_cast<uint32_t>(encoding));
 }
 
-// VNC Authentication (RFC 6143, 7.2.2): the response is the challenge encrypted with
-// DES, keyed with the first 8 password characters, each with its bits reversed.
-static std::optional<std::array<uint8_t, 16>> vncAuthenticationResponse(const CString& password, std::span<const uint8_t, 16> challenge)
+#if USE(GCRYPT)
+static std::optional<std::array<uint8_t, 16>> desEncrypt(std::span<const uint8_t, 8> key, std::span<const uint8_t, 16> input)
 {
     // The UI process doesn't initialize libgcrypt by itself.
     if (!gcry_control(GCRYCTL_INITIALIZATION_FINISHED_P))
         PAL::GCrypt::initialize();
 
+    PAL::GCrypt::Handle<gcry_cipher_hd_t> handle;
+    if (gcry_cipher_open(&handle, GCRY_CIPHER_DES, GCRY_CIPHER_MODE_ECB, 0))
+        return std::nullopt;
+    // Passwords may well map to "weak" DES keys; VNC doesn't care.
+    gcry_cipher_ctl(handle, GCRYCTL_SET_ALLOW_WEAK_KEY, nullptr, 1);
+    if (gcry_cipher_setkey(handle, key.data(), key.size()))
+        return std::nullopt;
+
+    std::array<uint8_t, 16> output;
+    if (gcry_cipher_encrypt(handle, output.data(), output.size(), input.data(), input.size()))
+        return std::nullopt;
+    return output;
+}
+#elif USE(OPENSSL)
+static std::optional<std::array<uint8_t, 16>> desEncrypt(std::span<const uint8_t, 8> key, std::span<const uint8_t, 16> input)
+{
+    // OpenSSL 3 only provides single DES through its legacy provider. Load it into a
+    // private library context so that the process-wide OpenSSL setup is left untouched.
+    static OSSL_LIB_CTX* libraryContext = [] {
+        auto* context = OSSL_LIB_CTX_new();
+        if (context && !OSSL_PROVIDER_load(context, "legacy")) {
+            OSSL_LIB_CTX_free(context);
+            context = nullptr;
+        }
+        return context;
+    }();
+    if (!libraryContext)
+        return std::nullopt;
+
+    std::unique_ptr<EVP_CIPHER, decltype(&EVP_CIPHER_free)> cipher(EVP_CIPHER_fetch(libraryContext, "DES-ECB", nullptr), EVP_CIPHER_free);
+    std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> context(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
+    if (!cipher || !context)
+        return std::nullopt;
+    if (EVP_EncryptInit_ex2(context.get(), cipher.get(), key.data(), nullptr, nullptr) != 1)
+        return std::nullopt;
+    EVP_CIPHER_CTX_set_padding(context.get(), 0);
+
+    std::array<uint8_t, 16> output;
+    int length = 0;
+    if (EVP_EncryptUpdate(context.get(), output.data(), &length, input.data(), input.size()) != 1 || length != static_cast<int>(output.size()))
+        return std::nullopt;
+    return output;
+}
+#endif
+
+// VNC Authentication (RFC 6143, 7.2.2): the response is the challenge encrypted with
+// DES, keyed with the first 8 password characters, each with its bits reversed.
+static std::optional<std::array<uint8_t, 16>> vncAuthenticationResponse(const UTF8CString& password, std::span<const uint8_t, 16> challenge)
+{
     std::array<uint8_t, 8> key { };
     auto passwordBytes = password.span();
     for (size_t i = 0; i < std::min(key.size(), passwordBytes.size()); ++i) {
@@ -130,19 +184,12 @@ static std::optional<std::array<uint8_t, 16>> vncAuthenticationResponse(const CS
         }
         key[i] = reversed;
     }
-
-    PAL::GCrypt::Handle<gcry_cipher_hd_t> handle;
-    if (gcry_cipher_open(&handle, GCRY_CIPHER_DES, GCRY_CIPHER_MODE_ECB, 0))
-        return std::nullopt;
-    // Passwords may well map to "weak" DES keys; VNC doesn't care.
-    gcry_cipher_ctl(handle, GCRYCTL_SET_ALLOW_WEAK_KEY, nullptr, 1);
-    if (gcry_cipher_setkey(handle, key.data(), key.size()))
-        return std::nullopt;
-
-    std::array<uint8_t, 16> response;
-    if (gcry_cipher_encrypt(handle, response.data(), response.size(), challenge.data(), challenge.size()))
-        return std::nullopt;
-    return response;
+#if USE(GCRYPT) || USE(OPENSSL)
+    return desEncrypt(key, challenge);
+#else
+    UNUSED_PARAM(challenge);
+    return std::nullopt;
+#endif
 }
 
 Ref<RFBSession> RFBSession::create(Ref<RFBTransport>&& transport, ScreencastController& controller, Function<void(RFBSession&)>&& closeHandler)
@@ -167,7 +214,7 @@ RFBSession::RFBSession(Ref<RFBTransport>&& transport, ScreencastController& cont
 RFBSession::~RFBSession()
 {
     m_encodingContext->session = nullptr;
-    if (RefPtr controller = m_controller.get())
+    if (RefPtr controller = m_controller)
         controller->removeObserver(*this);
 }
 
@@ -189,7 +236,7 @@ void RFBSession::close()
     m_updateRateTimer = nullptr;
     if (m_inputInjector)
         m_inputInjector->releaseAll();
-    if (RefPtr controller = m_controller.get())
+    if (RefPtr controller = m_controller)
         controller->removeObserver(*this);
     m_transport->close();
     if (auto closeHandler = std::exchange(m_closeHandler, nullptr))
@@ -271,7 +318,7 @@ void RFBSession::transportDidClose()
 void RFBSession::screencastFrameAvailable()
 {
     Ref protectedThis { *this };
-    if (RefPtr controller = m_controller.get())
+    if (RefPtr controller = m_controller)
         m_dirtyRegion.unite(controller->lastFrameDamage());
 
     if (m_state == State::WaitingForFirstFrame) {
@@ -400,7 +447,7 @@ size_t RFBSession::processClientInit(std::span<const uint8_t> data)
         return 0;
 
     // The shared flag is ignored: all clients share the view.
-    RefPtr controller = m_controller.get();
+    RefPtr controller = m_controller;
     if (!controller) {
         close();
         return 0;
@@ -423,7 +470,7 @@ size_t RFBSession::processClientInit(std::span<const uint8_t> data)
 void RFBSession::sendServerInit()
 {
     WebCore::IntSize size;
-    if (RefPtr controller = m_controller.get())
+    if (RefPtr controller = m_controller)
         size = controller->frameSize();
     m_framebufferWidth = std::clamp(size.width(), 1, 0xffff);
     m_framebufferHeight = std::clamp(size.height(), 1, 0xffff);
@@ -711,7 +758,7 @@ void RFBSession::maybeSendFramebufferUpdate()
         return;
     }
 
-    RefPtr controller = m_controller.get();
+    RefPtr controller = m_controller;
     if (!controller)
         return;
 
@@ -787,14 +834,14 @@ void RFBSession::maybeSendFramebufferUpdate()
 
     if (!m_encodingQueue)
         m_encodingQueue = WorkQueue::create("RFB encoder"_s);
-    m_encodingQueue->dispatch([context = m_encodingContext.copyRef(), job = WTF::move(job)]() mutable {
+    m_encodingQueue->dispatch([context = m_encodingContext.copyRef(), job = WTF::move(job)] mutable {
         auto encodeStart = MonotonicTime::now();
         auto [message, rectangleCount] = encodeFramebufferUpdate(context.get(), job);
         auto encodeTime = MonotonicTime::now() - encodeStart;
         // Release the frame snapshot as soon as possible: while it's shared, the
         // controller has to copy the framebuffer to capture the next frame.
         job.framebuffer = { };
-        RunLoop::mainSingleton().dispatch([context = WTF::move(context), message = WTF::move(message), rectangleCount, encodeTime]() mutable {
+        RunLoop::mainSingleton().dispatch([context = WTF::move(context), message = WTF::move(message), rectangleCount, encodeTime] mutable {
             if (auto* session = context->session)
                 session->didFinishEncoding(WTF::move(message), rectangleCount, encodeTime);
         });
@@ -833,7 +880,7 @@ void RFBSession::logStats()
         m_outputBlockedSince = now;
     }
     ScreencastController::CaptureStats capture;
-    if (RefPtr controller = m_controller.get())
+    if (RefPtr controller = m_controller)
         capture = controller->takeCaptureStats();
     m_statsStart = now;
 

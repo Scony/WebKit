@@ -101,7 +101,7 @@ private:
     State m_state { State::ProtocolVersion };
     unsigned m_protocolMinorVersion { 8 };
     uint8_t m_securityType { 0 };
-    CString m_password;
+    UTF8CString m_password;
     std::array<uint8_t, 16> m_challenge { };
     Vector<uint8_t> m_input;
 

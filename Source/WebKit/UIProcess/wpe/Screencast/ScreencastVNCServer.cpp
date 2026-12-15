@@ -30,6 +30,7 @@
 #include "RFBTCPTransport.h"
 #include "ScreencastController.h"
 #include "ScreencastServerManager.h"
+#include <wtf/glib/GLibExtras.h>
 #include <wtf/glib/GUniquePtr.h>
 #include <wtf/text/MakeString.h>
 #include <wtf/text/StringToIntegerConversion.h>
@@ -40,7 +41,7 @@ namespace WebKit {
 
 WTF_MAKE_TZONE_ALLOCATED_IMPL(ScreencastVNCServer);
 
-Expected<GRefPtr<GSocketAddress>, String> screencastParseAddress(const char* address)
+std::expected<GRefPtr<GSocketAddress>, String> screencastParseAddress(const char* address)
 {
     // Accepted: "port" (loopback), ":port" (all interfaces), "host:port" with a
     // numeric IPv4 host or localhost, and "[ipv6]:port".
@@ -68,7 +69,7 @@ Expected<GRefPtr<GSocketAddress>, String> screencastParseAddress(const char* add
     if (!port)
         return makeUnexpected(makeString("invalid port '"_s, portString, "'"_s));
 
-    GRefPtr<GSocketAddress> socketAddress = adoptGRef(g_inet_socket_address_new_from_string(host.utf8().data(), *port));
+    GRefPtr<GSocketAddress> socketAddress = adoptGRef(g_inet_socket_address_new_from_string(makeUTF8CString(host).legacyCStringPointer(), *port));
     if (!socketAddress)
         return makeUnexpected(makeString("invalid host '"_s, host, "' (a numeric address or localhost is expected)"_s));
     return socketAddress;
@@ -95,7 +96,7 @@ bool ScreencastVNCServer::start(const char* address)
 {
     auto parsedAddress = screencastParseAddress(address);
     if (!parsedAddress) {
-        g_warning("Screencast/VNC: invalid address '%s': %s", address, parsedAddress.error().utf8().data());
+        SAFE_G_WARNING("Screencast/VNC: invalid address '%s': %s", address, makeUTF8CString(parsedAddress.error()));
         return false;
     }
     auto socketAddress = WTF::move(*parsedAddress);

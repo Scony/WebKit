@@ -25,8 +25,8 @@
 
 #pragma once
 
+#include <expected>
 #include <gio/gio.h>
-#include <wtf/Expected.h>
 #include <wtf/TZoneMalloc.h>
 #include <wtf/Vector.h>
 #include <wtf/glib/GRefPtr.h>
@@ -58,6 +58,6 @@ private:
 
 // Parses "port" (loopback), ":port" (all interfaces), "host:port" (numeric IPv4
 // or localhost) or "[ipv6]:port" into a socket address.
-Expected<GRefPtr<GSocketAddress>, String> screencastParseAddress(const char*);
+std::expected<GRefPtr<GSocketAddress>, String> screencastParseAddress(const char*);
 
 } // namespace WebKit

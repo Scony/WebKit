@@ -65,7 +65,7 @@ void ScreencastServerManager::initializeIfNeeded()
     }
 
     if (const char* password = g_getenv("WEBKIT_SCREENCAST_VNC_PASSWORD"); password && *password) {
-        m_vncPassword = password;
+        m_vncPassword = UTF8CString::unsafeFromUTF8(password);
         if (m_vncPassword.length() > 8)
             g_warning("Screencast/VNC: only the first 8 characters of the password are used by VNC authentication");
     }

@@ -71,7 +71,7 @@ public:
     std::optional<Seconds> minimumUpdateInterval() const { return m_minimumUpdateInterval; }
 
     // Null when VNC authentication is disabled.
-    const CString& vncPassword() const { return m_vncPassword; }
+    const UTF8CString& vncPassword() const { return m_vncPassword; }
 
 private:
     ScreencastServerManager();
@@ -84,7 +84,7 @@ private:
     bool m_viewOnly { false };
     bool m_statsEnabled { false };
     std::optional<Seconds> m_minimumUpdateInterval;
-    CString m_vncPassword;
+    UTF8CString m_vncPassword;
     Vector<Ref<ScreencastController>> m_controllers;
     std::unique_ptr<ScreencastVNCServer> m_vncServer;
 };
